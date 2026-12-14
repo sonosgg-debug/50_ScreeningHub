@@ -2,8 +2,8 @@
 """
 app.py
 통합 스크리닝 자동화 허브 (50_ScreeningHub)
-- 오라클 서버(168.110.38.90)에서 평일 20:05 KST 자동 실행된 6개 스크리닝 앱 통합 엑셀을
-  조회·미리보기·다운로드하고 필요 시 수동 배치를 실행할 수 있는 전용 웹 앱
+- 오라클 서버(168.110.38.90)에서 평일 20:05 KST 자동 실행된 6개 스크리닝 앱 + 시총500 퀀트(TOP100)
+  통합 엑셀(YYYY-MM-DD_Screening.xlsx, Guide + 7개 시트)을 조회·미리보기·다운로드하는 전용 웹 앱
 - 00 App_AI_Template (가이드 01, 02, 04, 05) 표준 규칙 전면 준수
 """
 
@@ -59,12 +59,15 @@ try:
     importlib.reload(excel_builder)
     from excel_builder import SHEET_ORDER
 
+    import top100_screener
+    importlib.reload(top100_screener)
+
     import batch_runner
     importlib.reload(batch_runner)
     from batch_runner import (
+        ALL_JOBS,
         BASE_DIR,
         OUTPUT_DIR,
-        SCREENING_JOBS,
         is_batch_running,
         resolve_python_executable,
     )
@@ -268,7 +271,7 @@ def load_excel_sheets(file_path_str: str, file_mtime: float, target_date_key: st
     return raw_bytes, sheets
 
 
-def trigger_manual_batch(target_date_str: str) -> Tuple[bool, str]:
+def trigger_manual_batch(target_date_str: str, only_top100: bool = False) -> Tuple[bool, str]:
     """백그라운드 서브프로세스로 batch_runner.py 즉시 실행"""
     running, lock_info = is_batch_running()
     if running:
@@ -279,6 +282,9 @@ def trigger_manual_batch(target_date_str: str) -> Tuple[bool, str]:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     cmd = [py_exec, str(BASE_DIR / "batch_runner.py"), "--date", target_date_str]
+    if only_top100:
+        cmd.append("--only-top100")
+
     with open(log_file, "a", encoding="utf-8") as lf:
         subprocess.Popen(
             cmd,
@@ -287,7 +293,9 @@ def trigger_manual_batch(target_date_str: str) -> Tuple[bool, str]:
             stderr=subprocess.STDOUT,
             start_new_session=(os.name != "nt"),
         )
-    return True, f"{target_date_str} 기준 6개 앱 통합 스크리닝을 백그라운드에서 시작했습니다."
+    if only_top100:
+        return True, f"{target_date_str} 기준 TOP100 시트 단독 갱신을 백그라운드에서 시작했습니다."
+    return True, f"{target_date_str} 기준 7개 모듈(6개 앱 + TOP100) 통합 스크리닝을 백그라운드에서 시작했습니다."
 
 
 # ================================================================================
@@ -307,7 +315,7 @@ with st.sidebar:
                 <span>⚙️</span> 조회 설정
             </div>
             <div style='font-size: 0.82rem; color: #94a3b8; margin-top: 4px; line-height: 1.4;'>
-                평일 20:05 KST 자동 생성된 6개 앱 통합 스크리닝 엑셀을 조회하고 다운로드합니다.
+                평일 20:05 KST 자동 생성된 통합 스크리닝 엑셀(6개 앱 + TOP100)을 한 번에 조회하고 다운로드합니다.
             </div>
         </div>
         <hr style='border: 0; height: 1px; background-color: #334155; margin: 10px 0 16px 0;'>
@@ -349,9 +357,9 @@ with st.sidebar:
     preview_sheet = st.selectbox(
         "미리보기 시트 선택",
         options=SHEET_ORDER + ["Guide"],
-        index=0,
+        index=len(SHEET_ORDER) - 1,  # 기본값: TOP100
         label_visibility="collapsed",
-        help="선택한 시트의 데이터를 미리보고 CSV로도 다운로드할 수 있습니다.",
+        help="선택한 시트(6개 앱 + TOP100 + Guide)의 데이터를 미리보고 CSV로도 다운로드할 수 있습니다.",
     )
 
     # 구분선
@@ -368,8 +376,15 @@ with st.sidebar:
             st.warning(f"⏳ 실행 중: {lock_info.get('current_step', '진행 중')}")
             st.caption(f"시작 시각: {lock_info.get('started_at', '')}")
         else:
-            if st.button("🚀 지금 6개 앱 일괄 실행", use_container_width=True, help="6개 스크리닝 앱을 순차 실행해 통합 엑셀을 생성합니다 (약 2~5분 소요)."):
-                ok, msg = trigger_manual_batch(manual_date.strftime("%Y-%m-%d"))
+            if st.button("🚀 지금 7개 모듈 일괄 실행", use_container_width=True, help="6개 스크리닝 앱 + TOP100을 순차 실행해 단일 통합 엑셀을 생성합니다 (약 3~6분 소요)."):
+                ok, msg = trigger_manual_batch(manual_date.strftime("%Y-%m-%d"), only_top100=False)
+                if ok:
+                    st.success(msg)
+                    st.rerun()
+                else:
+                    st.warning(msg)
+            if st.button("⚡ TOP100 시트만 빠른 갱신", use_container_width=True, help="기존 6개 시트를 유지한 채 TOP100 시트만 빠르게 갱신합니다 (약 30~60초 소요)."):
+                ok, msg = trigger_manual_batch(manual_date.strftime("%Y-%m-%d"), only_top100=True)
                 if ok:
                     st.success(msg)
                     st.rerun()
@@ -395,10 +410,10 @@ st.markdown(
     """
     <div style='text-align: center; padding-top: 1.0rem;'>
         <h1 style='color: #8AB4F8; font-size: 2.0rem; font-weight: 800; margin-bottom: 6px;'>
-            통합 스크리닝 자동화 허브 (6-App Daily Screening)
+            통합 스크리닝 자동화 허브 (6-App + TOP100)
         </h1>
         <p style='color: #94a3b8; font-size: 0.95rem; margin-bottom: 16px;'>
-            평일 애프터마켓 마감 후(20:05 KST) 6개 스크리닝 앱을 자동 실행하여 통합 엑셀(YYYY-MM-DD_Screening.xlsx)을 생성·보관합니다.
+            평일 애프터마켓 마감 후(20:05 KST) 6개 스크리닝 앱과 시총500 퀀트(TOP100)를 자동 실행하여 단일 통합 엑셀(<code>YYYY-MM-DD_Screening.xlsx</code>)로 생성·보관합니다.
         </p>
         <hr style='border: 0; height: 1px; background-color: #334155; margin: 16px 0 24px 0;'>
     </div>
@@ -409,7 +424,7 @@ st.markdown(
 # 배치 실행 중 배너
 if batch_running and lock_info:
     completed = int(lock_info.get("completed_steps", 0))
-    total = int(lock_info.get("total_steps", 6))
+    total = int(lock_info.get("total_steps", len(ALL_JOBS)))
     st.info(
         f"⏳ **통합 스크리닝 배치가 현재 서버에서 실행 중입니다.** "
         f"진행 단계: `{lock_info.get('current_step', '')}` ({completed}/{total} 완료 · 시작: {lock_info.get('started_at', '')}) — "
@@ -418,7 +433,7 @@ if batch_running and lock_info:
 
 
 # ================================================================================
-# 5. 선택된 날짜 결과 요약 & 다운로드 영역
+# 5. 선택된 날짜 결과 요약 & 다운로드 영역 (단일 통합 엑셀 + 시트 CSV)
 # ================================================================================
 selected_item = next((f for f in available_files if f["date"] == selected_date_str), None)
 
@@ -446,10 +461,13 @@ else:
     )
     meta = selected_item.get("meta") or {}
 
-    # 총 발굴 종목 수 계산 (메타 없을 경우 시트 행 수 합산)
+    # 총 발굴 종목 수 및 TOP100 건수 계산
     total_stocks = meta.get("total_stocks")
     if total_stocks is None:
         total_stocks = sum(len(sheets_dict.get(s, pd.DataFrame())) for s in SHEET_ORDER)
+
+    top100_df = sheets_dict.get("TOP100", pd.DataFrame())
+    top100_cnt = len(top100_df)
 
     ok_jobs = meta.get("ok_jobs", len(SHEET_ORDER))
     total_jobs = meta.get("total_jobs", len(SHEET_ORDER))
@@ -474,9 +492,9 @@ else:
         st.markdown(
             f"""
             <div class='kpi-card'>
-                <div class='kpi-label'>🎯 총 발굴 종목 (6개 시트 합계)</div>
+                <div class='kpi-label'>🎯 총 발굴 종목 (7개 시트 합계)</div>
                 <div class='kpi-value' style='color: #34d399;'>{total_stocks:,}<span style='font-size:0.95rem; color:#94a3b8;'> 건</span></div>
-                <div class='kpi-sub'>중복 포함 · 템플릿 6개 시트 기준</div>
+                <div class='kpi-sub'>6개 앱 + TOP100 ({top100_cnt:,}건) 통합</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -486,7 +504,7 @@ else:
         st.markdown(
             f"""
             <div class='kpi-card'>
-                <div class='kpi-label'>🧩 스크리닝 앱 완료 상태</div>
+                <div class='kpi-label'>🧩 스크리닝 모듈 완료 상태</div>
                 <div class='kpi-value'>{ok_jobs} / {total_jobs} <span class='{badge_cls}'>{'정상 완료' if ok_jobs == total_jobs else '부분 완료'}</span></div>
                 <div class='kpi-sub'>실행 방식: {meta.get('trigger', 'batch')}</div>
             </div>
@@ -505,7 +523,7 @@ else:
             unsafe_allow_html=True,
         )
 
-    # [가이드 01 다운로드 버튼 표준: 좌측 CSV / 우측 엑셀 2열 배치]
+    # [가이드 01 다운로드 버튼 표준: 좌측 CSV / 우측 단일 통합 엑셀 2열 배치]
     active_df = sheets_dict.get(preview_sheet, pd.DataFrame())
     csv_bytes = active_df.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
     csv_filename = f"{selected_item['date']}_{preview_sheet}.csv"
@@ -521,7 +539,7 @@ else:
         )
     with col_dl2:
         st.download_button(
-            label="📥 엑셀 파일 다운로드",
+            label=f"📥 엑셀 파일 다운로드 ({selected_item['filename']})",
             data=excel_bytes,
             file_name=selected_item["filename"],
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -529,32 +547,36 @@ else:
         )
 
     # ================================================================================
-    # 6. 6개 앱 실행 결과 요약 (Level 2 표준 헤더)
+    # 6. 7개 스크리닝 모듈 실행 결과 요약 (Level 2 표준 헤더)
     # ================================================================================
     st.markdown(
         "<div style='font-size: 1.20rem; font-weight: 700; color: #8AB4F8; margin: 20px 0 10px 0; display: flex; align-items: center; gap: 8px;'>"
-        "<span>📊</span> 6개 스크리닝 앱별 실행 현황"
+        "<span>📊</span> 7개 스크리닝 모듈별 실행 현황 (6개 앱 + TOP100)"
         "</div>",
         unsafe_allow_html=True,
     )
 
     jobs_meta_map = {j["sheet"]: j for j in meta.get("jobs", [])}
     summary_rows = []
-    for job in SCREENING_JOBS:
+    for job in ALL_JOBS:
         sname = job["sheet"]
         jm = jobs_meta_map.get(sname, {})
         df_s = sheets_dict.get(sname, pd.DataFrame())
         cnt = jm.get("count", len(df_s))
-        st_code = jm.get("status", "ok")
-        status_label = "✅ 정상" if st_code == "ok" else ("⏱️ 타임아웃" if st_code == "timeout" else "❌ 오류")
+        if sname not in sheets_dict and not jm:
+            status_label = "⚪ 미포함"
+        else:
+            st_code = jm.get("status", "ok")
+            status_label = "✅ 정상" if st_code == "ok" else ("⏱️ 타임아웃" if st_code == "timeout" else "❌ 오류")
+        note = jm.get("error") or (f"Top50: {jm.get('top50_count')}건" if jm.get("top50_count") is not None else "")
         summary_rows.append({
             "시트명": sname,
-            "스크리닝 앱": job["label"],
+            "스크리닝 모듈": job["label"],
             "적용 조건 (Guide)": job["guide_desc"],
             "상태": status_label,
             "발굴 종목 수": int(cnt),
             "소요 시간(초)": jm.get("elapsed_sec", "-"),
-            "비고/오류": jm.get("error") or "",
+            "비고/오류": note,
         })
     st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
 
@@ -571,7 +593,7 @@ else:
     if active_df.empty:
         st.info(f"`{preview_sheet}` 시트에 발굴된 종목이 없습니다 (0건).")
     else:
-        st.dataframe(active_df, use_container_width=True, hide_index=True, height=420)
+        st.dataframe(active_df, use_container_width=True, hide_index=True, height=440)
 
 
 # ================================================================================
@@ -596,9 +618,9 @@ else:
             st.caption(f"생성: {m.get('finished_at', item['mtime'])} · {item['size_kb']} KB")
         with c3:
             tot = m.get("total_stocks", "-")
-            okj = m.get("ok_jobs", 6)
-            totj = m.get("total_jobs", 6)
-            st.caption(f"발굴: {tot}건 · 앱 완료: {okj}/{totj}")
+            okj = m.get("ok_jobs", len(ALL_JOBS))
+            totj = m.get("total_jobs", len(ALL_JOBS))
+            st.caption(f"발굴: {tot}건 · 모듈 완료: {okj}/{totj}")
         with c4:
             st.download_button(
                 label="📥 엑셀 파일 다운로드",

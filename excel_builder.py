@@ -20,6 +20,7 @@ SHEET_ORDER = [
     "MajorsNetBuy",
     "PullBack",
     "MultiIndicatorEnsemble",
+    "TOP100",
 ]
 
 
