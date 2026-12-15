@@ -57,7 +57,7 @@ try:
 
     import excel_builder
     importlib.reload(excel_builder)
-    from excel_builder import SHEET_ORDER
+    from excel_builder import SCREENING_SHEETS, SHEET_ORDER, UNIVERSE_SHEETS
 
     import top100_screener
     importlib.reload(top100_screener)
@@ -357,9 +357,9 @@ with st.sidebar:
     preview_sheet = st.selectbox(
         "미리보기 시트 선택",
         options=SHEET_ORDER + ["Guide"],
-        index=len(SHEET_ORDER) - 1,  # 기본값: TOP100
+        index=SHEET_ORDER.index("TOP100"),  # 기본값: TOP100
         label_visibility="collapsed",
-        help="선택한 시트(6개 앱 + TOP100 + Guide)의 데이터를 미리보고 CSV로도 다운로드할 수 있습니다.",
+        help="선택한 시트(6개 앱 + TOP100 + KOSPI200/KOSDAQ150/시총상위500 + Guide)를 미리보고 CSV로도 다운로드할 수 있습니다.",
     )
 
     # 구분선
@@ -383,7 +383,7 @@ with st.sidebar:
                     st.rerun()
                 else:
                     st.warning(msg)
-            if st.button("⚡ TOP100 시트만 빠른 갱신", use_container_width=True, help="기존 6개 시트를 유지한 채 TOP100 시트만 빠르게 갱신합니다 (약 30~60초 소요)."):
+            if st.button("⚡ TOP100 + 유니버스 3종 빠른 갱신", use_container_width=True, help="기존 6개 시트를 유지한 채 TOP100 및 KOSPI200/KOSDAQ150/시총상위500 시트를 빠르게 갱신합니다 (약 35~60초 소요)."):
                 ok, msg = trigger_manual_batch(manual_date.strftime("%Y-%m-%d"), only_top100=True)
                 if ok:
                     st.success(msg)
@@ -461,16 +461,16 @@ else:
     )
     meta = selected_item.get("meta") or {}
 
-    # 총 발굴 종목 수 및 TOP100 건수 계산
+    # 총 발굴 종목 수 및 TOP100 건수 계산 (7개 스크리닝 시트 기준)
     total_stocks = meta.get("total_stocks")
     if total_stocks is None:
-        total_stocks = sum(len(sheets_dict.get(s, pd.DataFrame())) for s in SHEET_ORDER)
+        total_stocks = sum(len(sheets_dict.get(s, pd.DataFrame())) for s in SCREENING_SHEETS)
 
     top100_df = sheets_dict.get("TOP100", pd.DataFrame())
     top100_cnt = len(top100_df)
 
-    ok_jobs = meta.get("ok_jobs", len(SHEET_ORDER))
-    total_jobs = meta.get("total_jobs", len(SHEET_ORDER))
+    ok_jobs = meta.get("ok_jobs", len(ALL_JOBS))
+    total_jobs = meta.get("total_jobs", len(ALL_JOBS))
     finished_at = meta.get("finished_at", selected_item["mtime"])
     elapsed_sec = meta.get("total_elapsed_sec")
     elapsed_str = f"소요 시간: {elapsed_sec:.1f}초" if isinstance(elapsed_sec, (int, float)) else f"파일 크기: {selected_item['size_kb']} KB"
@@ -577,6 +577,27 @@ else:
             "발굴 종목 수": int(cnt),
             "소요 시간(초)": jm.get("elapsed_sec", "-"),
             "비고/오류": note,
+        })
+
+    # 시장 유니버스 3종 시트 현황 추가 (KOSPI200, KOSDAQ150, 시총상위500)
+    universe_meta_map = meta.get("universe_counts") or {}
+    universe_desc_map = {
+        "KOSPI200": "KOSPI 시가총액 상위 200 (스팩 제외)",
+        "KOSDAQ150": "KOSDAQ 시가총액 상위 150 (스팩 제외)",
+        "시총상위500": "KOSPI+KOSDAQ 시가총액 상위 500 (스팩 제외)",
+    }
+    for uname in UNIVERSE_SHEETS:
+        df_u = sheets_dict.get(uname, pd.DataFrame())
+        u_cnt = universe_meta_map.get(uname, len(df_u))
+        u_status = "✅ 정상" if (uname in sheets_dict and int(u_cnt) > 0) else "⚪ 미포함"
+        summary_rows.append({
+            "시트명": uname,
+            "스크리닝 모듈": f"시장 유니버스 ({uname})",
+            "적용 조건 (Guide)": universe_desc_map.get(uname, ""),
+            "상태": u_status,
+            "발굴 종목 수": int(u_cnt),
+            "소요 시간(초)": "-",
+            "비고/오류": "TOP100과 동시 갱신",
         })
     st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
 

@@ -29,6 +29,7 @@
 | `PullBack` | `28_TradingStrategy` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | Type A 프리셋, 5일 거래대금 30억 이상 (14컬럼) |
 | `MultiIndicatorEnsemble` | `29_MultiIndicatorEnsemble` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | 종합 점수 45점(BUY) 이상 (13컬럼) |
 | `TOP100` | `50_ScreeningHub` 내장 (`top100_screener.py`) | 전체 · KOSPI+KOSDAQ 시총 상위 500 | 시총 500위 | 09번 배치 이식 · KRX 15:30 정규장 보정 · EOD 7대 게이트 · 100점 모멘텀 스코어 (21컬럼) |
+| `KOSPI200` / `KOSDAQ150` / `시총상위500` | `50_ScreeningHub` 내장 (`top100_screener.py`) | KOSPI / KOSDAQ / 전체 | 스팩 제외 시총 순위 | 시장 유니버스 3종 동시 갱신 (4컬럼: 종목코드, 종목명, 시장, 시가총액(억원)) |
 
 > **설계 포인트**: 6개 앱은 모두 `screener.py`, `data_loader.py`, `engine.py` 등 동일 이름의 모듈을 가지므로, `worker_adapter.py`를 **앱별 독립 서브프로세스**로 순차 실행해 `sys.modules` 충돌과 메모리 누수를 원천 차단합니다. 1개 앱에서 오류가 나더라도 나머지 5개 시트는 정상 저장됩니다.
 

@@ -13,7 +13,7 @@ import openpyxl
 from openpyxl.utils import get_column_letter
 
 
-SHEET_ORDER = [
+SCREENING_SHEETS = [
     "CupWithHandle",
     "MarkMinnervini",
     "JustDrawtheLine",
@@ -22,6 +22,14 @@ SHEET_ORDER = [
     "MultiIndicatorEnsemble",
     "TOP100",
 ]
+
+UNIVERSE_SHEETS = [
+    "KOSPI200",
+    "KOSDAQ150",
+    "시총상위500",
+]
+
+SHEET_ORDER = SCREENING_SHEETS + UNIVERSE_SHEETS
 
 
 def _copy_cell_style(src_cell, dst_cell) -> None:

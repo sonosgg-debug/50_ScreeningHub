@@ -22,8 +22,8 @@ from krx_calendar import (
     get_now_kst,
     is_krx_trading_day,
 )
-from excel_builder import SHEET_ORDER, build_screening_excel
-from top100_screener import run_top100_dataframe
+from excel_builder import SCREENING_SHEETS, SHEET_ORDER, UNIVERSE_SHEETS, build_screening_excel
+from top100_screener import run_top100_and_universes
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "YYYY-MM-DD_Screening.xlsx"
@@ -145,14 +145,15 @@ def is_batch_running() -> Tuple[bool, Optional[dict]]:
 
 
 def _load_existing_sheets(excel_path: Path) -> Dict[str, pd.DataFrame]:
-    """기존 통합 엑셀 파일이 있을 때 6개 시트 데이터를 보존 로드 (TOP100 단독 갱신용)"""
+    """기존 통합 엑셀 파일이 있을 때 6개 스크리닝 앱 시트 데이터를 보존 로드 (TOP100+유니버스 단독 갱신용)"""
     loaded: Dict[str, pd.DataFrame] = {}
     if not excel_path.exists():
         return loaded
+    skip = {"TOP100"} | set(UNIVERSE_SHEETS)
     try:
         xl = pd.ExcelFile(excel_path, engine="openpyxl")
         for sname in SHEET_ORDER:
-            if sname in xl.sheet_names and sname != "TOP100":
+            if sname in xl.sheet_names and sname not in skip:
                 loaded[sname] = pd.read_excel(xl, sheet_name=sname)
     except Exception:
         pass
@@ -346,14 +347,18 @@ def run_batch(
                 finally:
                     tmp_json.unlink(missing_ok=True)
 
-        # 마지막 단계: TOP100 (시총상위 500 퀀트 모멘텀) 실행
+        # 마지막 단계: TOP100 + 시장 유니버스 3종(KOSPI200, KOSDAQ150, 시총상위500) 실행
         top100_step = total_steps
-        _write_lock(f"[{top100_step}/{total_steps}] {TOP100_JOB['label']}", top100_step - 1)
-        print(f"  [{top100_step}/{total_steps}] ⏳ {TOP100_JOB['label']} 실행 중...", flush=True)
+        _write_lock(f"[{top100_step}/{total_steps}] {TOP100_JOB['label']} + 유니버스 3종", top100_step - 1)
+        print(f"  [{top100_step}/{total_steps}] ⏳ {TOP100_JOB['label']} + 유니버스 3종 실행 중...", flush=True)
         top100_t0 = time.time()
+        universe_counts: Dict[str, int] = {}
         try:
-            df_top100, t100_meta = run_top100_dataframe(target_date=run_date)
+            df_top100, universe_dfs, t100_meta = run_top100_and_universes(target_date=run_date)
             results_by_sheet["TOP100"] = df_top100
+            for uname, udf in universe_dfs.items():
+                results_by_sheet[uname] = udf
+                universe_counts[uname] = int(len(udf))
             job_statuses.append({
                 "sheet": "TOP100",
                 "label": TOP100_JOB["label"],
@@ -365,8 +370,11 @@ def run_batch(
             })
         except Exception as e:
             elapsed_t100 = round(time.time() - top100_t0, 1)
-            print(f"  [{top100_step}/{total_steps}] ❌ TOP100 실패 ({elapsed_t100}초): {e}", flush=True)
+            print(f"  [{top100_step}/{total_steps}] ❌ TOP100/유니버스 실패 ({elapsed_t100}초): {e}", flush=True)
             results_by_sheet["TOP100"] = pd.DataFrame()
+            for uname in UNIVERSE_SHEETS:
+                results_by_sheet[uname] = pd.DataFrame()
+                universe_counts[uname] = 0
             job_statuses.append({
                 "sheet": "TOP100",
                 "label": TOP100_JOB["label"],
@@ -376,7 +384,7 @@ def run_batch(
                 "error": str(e)[:500],
             })
 
-        # 단일 통합 엑셀 생성 (Guide + 6개 앱 시트 + TOP100 시트)
+        # 단일 통합 엑셀 생성 (Guide + 6개 앱 시트 + TOP100 + KOSPI200/KOSDAQ150/시총상위500)
         build_screening_excel(
             results_by_sheet=results_by_sheet,
             template_path=TEMPLATE_PATH,
@@ -400,6 +408,7 @@ def run_batch(
             "ok_jobs": ok_count,
             "total_jobs": total_jobs_cnt,
             "total_stocks": total_stocks,
+            "universe_counts": universe_counts,
             "trigger": "cron" if cron_mode else ("manual_top100" if only_top100 else "manual"),
             "jobs": job_statuses,
         }

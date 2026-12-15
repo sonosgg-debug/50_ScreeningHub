@@ -62,6 +62,8 @@ TOP100_COLUMNS: List[str] = [
     "5일누적(%)", "BB %B(%)", "BB상단여력(%)", "ATR(14)%", "노이즈(20일)",
 ]
 
+UNIVERSE_COLUMNS: List[str] = ["종목코드", "종목명", "시장", "시가총액(억원)"]
+
 
 def resolve_top100_template_path() -> Path:
     """templates/YYYY-MM-DD_TOP100.xlsx 우선 탐색 (없으면 루트 폴백)"""
@@ -74,10 +76,32 @@ def resolve_top100_template_path() -> Path:
 # ================================================================================
 # 1. 유니버스 수집 (KRX 전체 -> 스팩 제외 -> KOSPI+KOSDAQ 시가총액 상위 500)
 # ================================================================================
-def fetch_top500_universe(universe_size: int = 500) -> Tuple[List[Dict[str, Any]], str]:
+def _df_to_universe_df(df_sub: pd.DataFrame) -> pd.DataFrame:
+    """KRX 원본 DataFrame을 [종목코드, 종목명, 시장, 시가총액(억원)] 4컬럼 DataFrame으로 변환"""
+    rows = []
+    for _, row in df_sub.iterrows():
+        code_raw = str(row["Code"]).strip()
+        if code_raw.endswith(".0"):
+            code_raw = code_raw[:-2]
+        code = code_raw.zfill(6)
+        marcap_eok = int(float(row["Marcap"]) // 100_000_000)
+        rows.append({
+            "종목코드": code,
+            "종목명": str(row["Name"]).strip(),
+            "시장": str(row["Market"]).strip(),
+            "시가총액(억원)": marcap_eok,
+        })
+    return pd.DataFrame(rows, columns=UNIVERSE_COLUMNS)
+
+
+def fetch_market_universes(
+    universe_size: int = 500,
+) -> Tuple[List[Dict[str, Any]], Dict[str, pd.DataFrame], str]:
     """
-    KRX 전체 종목 및 시가총액 수집 후 SPAC 제외, KOSPI+KOSDAQ 시총 상위 500종목 반환.
-    Returns: (items, source_desc)
+    KRX 전체 종목 및 시가총액 수집 후 SPAC 제외,
+    1) TOP100 스크리닝 대상 시총상위 N개 리스트
+    2) KOSPI200 / KOSDAQ150 / 시총상위500 3개 시트용 DataFrame 딕셔너리
+    를 한 번의 수집으로 함께 반환합니다.
     """
     df = None
     source_desc = ""
@@ -129,16 +153,36 @@ def fetch_top500_universe(universe_size: int = 500) -> Tuple[List[Dict[str, Any]
     df_clean["Marcap"] = pd.to_numeric(df_clean["Marcap"], errors="coerce")
     df_clean = df_clean[df_clean["Marcap"].notna() & (df_clean["Marcap"] > 0)].copy()
 
-    # KOSPI + KOSDAQ 시총 상위 N개
-    df_top = (
+    # 3개 시장 유니버스 시트 생성 (update_watchlist_indices.py와 100% 동일 기준)
+    df_kospi200_raw = (
+        df_clean[df_clean["Market"] == "KOSPI"]
+        .sort_values(by="Marcap", ascending=False)
+        .head(200)
+        .copy()
+    )
+    df_kosdaq150_raw = (
+        df_clean[df_clean["Market"] == "KOSDAQ"]
+        .sort_values(by="Marcap", ascending=False)
+        .head(150)
+        .copy()
+    )
+    df_top500_raw = (
         df_clean[df_clean["Market"].isin(["KOSPI", "KOSDAQ"])]
         .sort_values(by="Marcap", ascending=False)
-        .head(universe_size)
+        .head(500)
         .copy()
     )
 
+    universe_dfs: Dict[str, pd.DataFrame] = {
+        "KOSPI200": _df_to_universe_df(df_kospi200_raw),
+        "KOSDAQ150": _df_to_universe_df(df_kosdaq150_raw),
+        "시총상위500": _df_to_universe_df(df_top500_raw),
+    }
+
+    # TOP100 스크리닝 대상 리스트
+    df_target = df_top500_raw.head(universe_size)
     items: List[Dict[str, Any]] = []
-    for _, row in df_top.iterrows():
+    for _, row in df_target.iterrows():
         code_raw = str(row["Code"]).strip()
         if code_raw.endswith(".0"):
             code_raw = code_raw[:-2]
@@ -151,6 +195,12 @@ def fetch_top500_universe(universe_size: int = 500) -> Tuple[List[Dict[str, Any]
             "marcap": marcap_eok,
         })
 
+    return items, universe_dfs, source_desc
+
+
+def fetch_top500_universe(universe_size: int = 500) -> Tuple[List[Dict[str, Any]], str]:
+    """하위 호환 래퍼"""
+    items, _, source_desc = fetch_market_universes(universe_size=universe_size)
     return items, source_desc
 
 
@@ -796,22 +846,26 @@ def candidates_to_top100_df(candidates: List[Dict[str, Any]]) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=TOP100_COLUMNS)
 
 
-def run_top100_dataframe(
+def run_top100_and_universes(
     target_date: Optional[str] = None,
     universe_size: int = TOP100_CONFIG["universe_size"],
     max_workers: int = TOP100_CONFIG["max_workers"],
-) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+) -> Tuple[pd.DataFrame, Dict[str, pd.DataFrame], Dict[str, Any]]:
     """
-    시총상위 500 퀀트 모멘텀 스크리닝을 실행하여
-    YYYY-MM-DD_Screening.xlsx의 [TOP100] 시트에 기록할 21컬럼 DataFrame과 메타데이터를 반환합니다.
+    KRX 시장 유니버스 3종(KOSPI200, KOSDAQ150, 시총상위500)과
+    시총상위 500 퀀트 모멘텀(TOP100) 스크리닝을 한 번에 실행해 반환합니다.
     """
     t0 = time.time()
     run_date = target_date[:10] if target_date else get_latest_expected_trading_day()
     started_at = get_now_kst().strftime("%Y-%m-%d %H:%M:%S KST")
 
-    print(f"  [TOP100] 1단계: KRX 시총상위 {universe_size} 유니버스 수집 중...", flush=True)
-    universe, source_desc = fetch_top500_universe(universe_size=universe_size)
-    print(f"  [TOP100] 유니버스 확보 완료: {len(universe)}종목 ({source_desc})", flush=True)
+    print(f"  [TOP100] 1단계: KRX 유니버스 3종(KOSPI200/KOSDAQ150/시총상위500) 수집 중...", flush=True)
+    universe, universe_dfs, source_desc = fetch_market_universes(universe_size=universe_size)
+    print(
+        f"  [TOP100] 유니버스 확보 완료: KOSPI200={len(universe_dfs['KOSPI200'])}, "
+        f"KOSDAQ150={len(universe_dfs['KOSDAQ150'])}, 시총상위500={len(universe_dfs['시총상위500'])} ({source_desc})",
+        flush=True,
+    )
 
     print(f"  [TOP100] 2단계: {len(universe)}종목 일봉(KRX 15:30 정규장 보정) 및 7대 게이트 스크리닝 중 (workers={max_workers})...", flush=True)
     candidates: List[Dict[str, Any]] = []
@@ -850,6 +904,7 @@ def run_top100_dataframe(
         "date": run_date,
         "universe_count": len(universe),
         "universe_source": source_desc,
+        "universe_counts": {k: int(len(v)) for k, v in universe_dfs.items()},
         "count": len(candidates),
         "top50_count": top50_cnt,
         "errors": errors,
@@ -859,6 +914,20 @@ def run_top100_dataframe(
         "error": None,
     }
     print(f"  [TOP100] ✅ 완료: 통과 {len(candidates)}종목 (Top50 {top50_cnt}건) | {elapsed}초", flush=True)
+    return df_top100, universe_dfs, meta
+
+
+def run_top100_dataframe(
+    target_date: Optional[str] = None,
+    universe_size: int = TOP100_CONFIG["universe_size"],
+    max_workers: int = TOP100_CONFIG["max_workers"],
+) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """하위 호환 래퍼"""
+    df_top100, _, meta = run_top100_and_universes(
+        target_date=target_date,
+        universe_size=universe_size,
+        max_workers=max_workers,
+    )
     return df_top100, meta
 
 
