@@ -86,7 +86,7 @@ SCREENING_JOBS = [
 # 7번째 내장 모듈: 시총상위 500 퀀트 모멘텀 (99 InvestingwithAI 09번 배치 이식)
 TOP100_JOB = {
     "sheet": "TOP100",
-    "label": "시총상위500 퀀트 모멘텀 (09번 이식)",
+    "label": "시총상위500 퀀트 모멘텀",
     "guide_desc": "KOSPI/KOSDAQ 시총 상위 500 · EOD 7대 게이트 · 100점 모멘텀 스코어",
 }
 

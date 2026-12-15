@@ -900,7 +900,7 @@ def run_top100_and_universes(
     meta = {
         "status": "ok",
         "sheet": "TOP100",
-        "label": "시총상위500 퀀트 모멘텀 (09번 이식)",
+        "label": "시총상위500 퀀트 모멘텀",
         "date": run_date,
         "universe_count": len(universe),
         "universe_source": source_desc,
