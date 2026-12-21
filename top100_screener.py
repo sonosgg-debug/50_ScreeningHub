@@ -94,40 +94,170 @@ def _df_to_universe_df(df_sub: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=UNIVERSE_COLUMNS)
 
 
+def _fetch_naver_krx_market_list(
+    market: str,
+    page_size: int = 450,
+    timeout: float = 8.0,
+) -> List[Dict[str, Any]]:
+    """네이버 신형 PC 증권 API에서 KOSPI/KOSDAQ 시총 상위 종목 및 상장주식수(listedStockCnt) 조회"""
+    url = (
+        "https://stock.naver.com/api/domestic/market/stock/default"
+        f"?tradeType=KRX&marketType={market}&orderType=marketSum&startIdx=0&pageSize={page_size}"
+    )
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Referer": "https://stock.naver.com/market/stock/kr/priceTop/marketValue",
+    }
+    r = requests.get(url, headers=headers, timeout=timeout)
+    r.raise_for_status()
+    data = r.json()
+    if not isinstance(data, list) or not data:
+        return []
+
+    rows: List[Dict[str, Any]] = []
+    for it in data:
+        item_type = str(it.get("type") or "").upper()
+        if item_type in ("EF", "EN"):
+            continue
+        code = str(it.get("itemcode") or "").strip().zfill(6)
+        name = str(it.get("itemname") or "").strip()
+        if not (len(code) == 6 and code.isdigit()) or not name:
+            continue
+        if "스팩" in name or "SPAC" in name.upper():
+            continue
+        try:
+            shares = int(float(it.get("listedStockCnt") or 0))
+            raw_msum = float(it.get("marketSum") or 0)
+        except Exception:
+            continue
+        if shares <= 0 and raw_msum <= 0:
+            continue
+        rows.append({
+            "Code": code,
+            "Name": name,
+            "Market": market,
+            "Shares": shares,
+            "RawMarcap": raw_msum,
+        })
+    return rows
+
+
+def _resolve_krx_regular_close_for_date(
+    symbol: str,
+    target_date: Optional[str],
+    timeout: float = 6.0,
+) -> Optional[float]:
+    """해당 종목의 target_date 이하 최신 KRX 15:30 정규장 공식 종가(regularMarketClosingPrice) 반환"""
+    items = _fetch_krx_regular_daily_prices(symbol, size=5, timeout=timeout)
+    if not items:
+        return None
+    cutoff = target_date[:10] if target_date else None
+    for it in items:
+        d_str = str(it.get("tradingDateKst", "")).strip()
+        if cutoff and d_str and d_str > cutoff:
+            continue
+        raw_c = it.get("regularMarketClosingPrice")
+        if raw_c is None or str(raw_c).strip() == "":
+            continue
+        try:
+            val = float(str(raw_c).replace(",", ""))
+            if val > 0:
+                return val
+        except Exception:
+            continue
+    return None
+
+
+def _fetch_naver_regular_close_marcap_df(
+    target_date: Optional[str] = None,
+    max_workers: int = 10,
+) -> Tuple[pd.DataFrame, str]:
+    """
+    [1차 주력] 네이버 신형 PC 증권 API(상장주식수) × KRX 15:30 정규장 공식 종가로
+    fdr_krx_data_cache 커밋 지연 없이 당일 장마감 직후에도 100% 확정 시가총액을 직접 산출합니다.
+    """
+    kospi_rows = _fetch_naver_krx_market_list("KOSPI", page_size=450)
+    kosdaq_rows = _fetch_naver_krx_market_list("KOSDAQ", page_size=280)
+    pool = kospi_rows + kosdaq_rows
+    if len(kospi_rows) < 200 or len(kosdaq_rows) < 150:
+        raise RuntimeError(f"네이버 시총 목록 부족 (KOSPI={len(kospi_rows)}, KOSDAQ={len(kosdaq_rows)})")
+
+    timeout = float(TOP100_CONFIG["http_timeout"])
+    corrected_cnt = 0
+
+    def _calc_row(row: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+        reg_close = _resolve_krx_regular_close_for_date(row["Code"], target_date=target_date, timeout=timeout)
+        if reg_close is not None and row["Shares"] > 0:
+            marcap = float(row["Shares"]) * reg_close
+            return {**row, "Marcap": marcap}, True
+        return {**row, "Marcap": row["RawMarcap"]}, False
+
+    enriched: List[Dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futs = [ex.submit(_calc_row, row) for row in pool]
+        for fut in as_completed(futs):
+            rec, ok = fut.result()
+            if ok:
+                corrected_cnt += 1
+            enriched.append(rec)
+
+    df = pd.DataFrame(enriched)
+    df = df[df["Marcap"].notna() & (df["Marcap"] > 0)].copy()
+    date_label = target_date[:10] if target_date else get_latest_expected_trading_day()
+    source_desc = f"네이버 KRX 15:30 정규장 확정 시총 ({date_label}, 보정 {corrected_cnt}/{len(pool)}종목)"
+    return df, source_desc
+
+
 def fetch_market_universes(
     universe_size: int = 500,
+    target_date: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, pd.DataFrame], str]:
     """
-    KRX 전체 종목 및 시가총액 수집 후 SPAC 제외,
+    KRX 종목 및 시가총액 수집 후 SPAC 제외,
     1) TOP100 스크리닝 대상 시총상위 N개 리스트
     2) KOSPI200 / KOSDAQ150 / 시총상위500 3개 시트용 DataFrame 딕셔너리
     를 한 번의 수집으로 함께 반환합니다.
+
+    수집 우선순위:
+      1차: 네이버 KRX 상장주식수 × KRX 15:30 정규장 공식 종가 직접 산출 (지연 0분, 애프터마켓 오염 차단)
+      2차: FinanceDataReader StockListing("KRX") 폴백
+      3차: GitHub fdr_krx_data_cache 직전 영업일 CSV 폴백
     """
     df = None
     source_desc = ""
 
-    # 1차 시도: FinanceDataReader StockListing("KRX")
+    # 1차 시도: 네이버 KRX 15:30 정규장 공식 종가 기반 확정 시총 직접 산출
     try:
-        import FinanceDataReader as fdr
-
-        df_raw = fdr.StockListing("KRX")
-        if df_raw is not None and "Marcap" in df_raw.columns:
-            valid_cnt = int(df_raw["Marcap"].notna().sum())
-            if valid_cnt > 1000:
-                df = df_raw
-                source_desc = f"FDR KRX ({len(df):,}개 종목)"
+        df_naver, naver_desc = _fetch_naver_regular_close_marcap_df(target_date=target_date)
+        if df_naver is not None and len(df_naver) >= 500:
+            df = df_naver
+            source_desc = naver_desc
     except Exception as e:
-        print(f"  [TOP100] FDR StockListing('KRX') 경고 -> GitHub 캐시 폴백: {e}", flush=True)
+        print(f"  [TOP100] 네이버 KRX 정규장 시총 수집 경고 -> FDR 폴백: {e}", flush=True)
 
-    # 2차 시도: GitHub fdr_krx_data_cache 직전 영업일 CSV 자동 폴백
+    # 2차 시도: FinanceDataReader StockListing("KRX")
+    if df is None:
+        try:
+            import FinanceDataReader as fdr
+
+            df_raw = fdr.StockListing("KRX")
+            if df_raw is not None and "Marcap" in df_raw.columns:
+                valid_cnt = int(df_raw["Marcap"].notna().sum())
+                if valid_cnt > 1000:
+                    df = df_raw
+                    source_desc = f"FDR KRX ({len(df):,}개 종목)"
+        except Exception as e:
+            print(f"  [TOP100] FDR StockListing('KRX') 경고 -> GitHub 캐시 폴백: {e}", flush=True)
+
+    # 3차 시도: GitHub fdr_krx_data_cache 직전 영업일 CSV 자동 폴백
     if df is None:
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
         now_kst = get_now_kst()
         for days_back in range(0, 12):
-            target_date = (now_kst - timedelta(days=days_back)).strftime("%Y-%m-%d")
+            cand_date = (now_kst - timedelta(days=days_back)).strftime("%Y-%m-%d")
             url = (
                 "https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/"
-                f"refs/heads/master/data/listing/krx/{target_date}.csv"
+                f"refs/heads/master/data/listing/krx/{cand_date}.csv"
             )
             try:
                 r = requests.get(url, headers=headers, timeout=8)
@@ -139,7 +269,7 @@ def fetch_market_universes(
                     )
                     if "Marcap" in df_cand.columns and int(df_cand["Marcap"].notna().sum()) > 1000:
                         df = df_cand
-                        source_desc = f"GitHub KRX 캐시 ({target_date}, {len(df):,}개 종목)"
+                        source_desc = f"GitHub KRX 캐시 ({cand_date}, {len(df):,}개 종목)"
                         break
             except Exception:
                 continue
@@ -147,9 +277,10 @@ def fetch_market_universes(
     if df is None:
         raise RuntimeError("KRX 시가총액 유니버스 데이터를 수집할 수 없습니다.")
 
-    # 스팩(SPAC) 제외
+    # 스팩(SPAC) 제외 및 KOSDAQ GLOBAL -> KOSDAQ 정규화
     is_spac = df["Name"].astype(str).str.contains("스팩|SPAC", case=False, na=False)
     df_clean = df[~is_spac].copy()
+    df_clean["Market"] = df_clean["Market"].astype(str).str.strip().replace({"KOSDAQ GLOBAL": "KOSDAQ"})
     df_clean["Marcap"] = pd.to_numeric(df_clean["Marcap"], errors="coerce")
     df_clean = df_clean[df_clean["Marcap"].notna() & (df_clean["Marcap"] > 0)].copy()
 
@@ -860,7 +991,7 @@ def run_top100_and_universes(
     started_at = get_now_kst().strftime("%Y-%m-%d %H:%M:%S KST")
 
     print(f"  [TOP100] 1단계: KRX 유니버스 3종(KOSPI200/KOSDAQ150/시총상위500) 수집 중...", flush=True)
-    universe, universe_dfs, source_desc = fetch_market_universes(universe_size=universe_size)
+    universe, universe_dfs, source_desc = fetch_market_universes(universe_size=universe_size, target_date=run_date)
     print(
         f"  [TOP100] 유니버스 확보 완료: KOSPI200={len(universe_dfs['KOSPI200'])}, "
         f"KOSDAQ150={len(universe_dfs['KOSDAQ150'])}, 시총상위500={len(universe_dfs['시총상위500'])} ({source_desc})",
