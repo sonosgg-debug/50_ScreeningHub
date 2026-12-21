@@ -121,7 +121,7 @@ def _fetch_naver_krx_market_list(
             continue
         code = str(it.get("itemcode") or "").strip().zfill(6)
         name = str(it.get("itemname") or "").strip()
-        if not (len(code) == 6 and code.isdigit()) or not name:
+        if not (len(code) == 6 and code.isalnum()) or not name:
             continue
         if "스팩" in name or "SPAC" in name.upper():
             continue
@@ -340,7 +340,7 @@ def fetch_top500_universe(universe_size: int = 500) -> Tuple[List[Dict[str, Any]
 # ================================================================================
 def _fetch_krx_regular_daily_prices(symbol: str, size: int = 65, timeout: float = 6.0) -> List[Dict[str, Any]]:
     sym = str(symbol or "").strip()
-    if not (len(sym) == 6 and sym.isdigit()):
+    if not (len(sym) == 6 and sym.isalnum()):
         return []
     req_size = max(10, min(100, int(size)))
     url = (
@@ -364,7 +364,7 @@ def _fetch_krx_regular_daily_prices(symbol: str, size: int = 65, timeout: float 
 
 def _fetch_krx_regular_minute_bars(symbol: str, start_dt: str, end_dt: str, timeout: float = 6.0) -> List[Dict[str, Any]]:
     sym = str(symbol or "").strip()
-    if not (len(sym) == 6 and sym.isdigit()):
+    if not (len(sym) == 6 and sym.isalnum()):
         return []
     url = (
         f"https://api.stock.naver.com/chart/domestic/item/{sym}/minute"
