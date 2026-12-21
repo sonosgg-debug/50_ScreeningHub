@@ -62,7 +62,7 @@ SCREENING_JOBS = [
         "server_folder": "27_MajorsNetBuy",
         "local_folder": "27 MajorsNetBuy",
         "label": "메이저 수급 집중 (27 MajorsNetBuy)",
-        "guide_desc": "전체 · 코스피200/코스닥150 · 5,000억 이상",
+        "guide_desc": "전체 · 코스피200/코스닥150 · 5,000억 이상 · 외국인(N=5, ABIM≥0.5%, Z≥1.5)",
         "timeout": 300,
     },
     {

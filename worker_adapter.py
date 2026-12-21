@@ -279,9 +279,9 @@ def run_majors_net_buy(app_dir: Path, target_date_ymd: str) -> pd.DataFrame:
         min_market_cap_krw=5000 * 100_000_000,
         min_turnover_5d_krw=100 * 100_000_000,
         accum_days=5,
-        target_investor="투신+사모+연기금",
-        min_accum_intensity=0.2,
-        min_zscore=2.0,
+        target_investor="외국인",
+        min_accum_intensity=0.50,
+        min_zscore=1.5,
         zscore_lookback_days=20,
         require_dual_buy=False,
     )
