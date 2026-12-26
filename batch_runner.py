@@ -70,7 +70,7 @@ SCREENING_JOBS = [
         "server_folder": "28_TradingStrategy",
         "local_folder": "28 TradingStrategy",
         "label": "눌림목 전략 (28 TradingStrategy)",
-        "guide_desc": "전체 · 코스피200/코스닥150 · 5,000억 이상",
+        "guide_desc": "전체 · 코스피200/코스닥150 · 5,000억 이상 · 관망/대기 제외(강력매수·매수)",
         "timeout": 420,
     },
     {

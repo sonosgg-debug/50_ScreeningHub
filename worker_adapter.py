@@ -331,6 +331,10 @@ def run_pullback(app_dir: Path, target_date_iso: str) -> pd.DataFrame:
     )
     if df_result is None or df_result.empty:
         return pd.DataFrame(columns=EXPORT_HEADERS)
+    if "투자의견" in df_result.columns:
+        df_result = df_result[df_result["투자의견"] != "관망/대기"].reset_index(drop=True)
+    if df_result.empty:
+        return pd.DataFrame(columns=EXPORT_HEADERS)
     return prepare_export_dataframe(df_result)
 
 

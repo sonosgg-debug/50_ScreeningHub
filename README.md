@@ -26,7 +26,7 @@
 | `MarkMinnervini` | `25_MarkMinerviniMTT2` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산, VCP 적용 (14컬럼) |
 | `JustDrawtheLine` | `22_JustDrawtheLine` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산, 추세 템플릿 적용 (12컬럼) |
 | `MajorsNetBuy` | `27_MajorsNetBuy` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | 외국인 · 5일 누적 · ABIM≥0.5% · Z≥1.5 (14컬럼) |
-| `PullBack` | `28_TradingStrategy` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | Type A 프리셋, 5일 거래대금 30억 이상 (14컬럼) |
+| `PullBack` | `28_TradingStrategy` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | Type A 프리셋, 5일 거래대금 30억 이상, 관망/대기 제외 (14컬럼) |
 | `MultiIndicatorEnsemble` | `29_MultiIndicatorEnsemble` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | 종합 점수 45점(BUY) 이상 (13컬럼) |
 | `TOP100` | `50_ScreeningHub` 내장 (`top100_screener.py`) | 전체 · KOSPI+KOSDAQ 시총 상위 500 | 시총 500위 | 09번 배치 이식 · KRX 15:30 정규장 보정 · EOD 7대 게이트 · 100점 모멘텀 스코어 (21컬럼) |
 | `KOSPI200` / `KOSDAQ150` / `시총상위500` | `50_ScreeningHub` 내장 (`top100_screener.py`) | KOSPI / KOSDAQ / 전체 | 스팩 제외 시총 순위 | 시장 유니버스 3종 동시 갱신 (4컬럼: 종목코드, 종목명, 시장, 시가총액(억원)) |
