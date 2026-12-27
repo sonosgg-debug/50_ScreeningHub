@@ -271,6 +271,51 @@ def load_excel_sheets(file_path_str: str, file_mtime: float, target_date_key: st
     return raw_bytes, sheets
 
 
+def _fmt_num(val, fmt_fn) -> str:
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return ""
+    s = str(val).strip()
+    if not s or s.lower() == "nan":
+        return ""
+    try:
+        return fmt_fn(float(s.replace(",", "").replace("%", "")))
+    except Exception:
+        return s
+
+
+def format_preview_dataframe(df: pd.DataFrame, sheet_name: str) -> pd.DataFrame:
+    """시트 미리보기/CSV에서 비율(%) 및 숫자 컬럼을 읽기 쉽게 포맷 (원본 엑셀 바이트에는 영향 없음)"""
+    if df is None or df.empty or sheet_name != "TOP100":
+        return df
+
+    out = df.copy()
+
+    # 1. 엑셀에 소수 비율(0.05517...)로 저장된 퍼센트 컬럼 -> ×100 후 소수점 2자리 % 표시
+    for col in ("등락률(%)", "5일누적(%)", "BB상단여력(%)"):
+        if col in out.columns:
+            out[col] = out[col].apply(lambda x: _fmt_num(x, lambda v: f"{v * 100:+.2f}%"))
+    if "ATR(14)%" in out.columns:
+        out["ATR(14)%"] = out["ATR(14)%"].apply(lambda x: _fmt_num(x, lambda v: f"{v * 100:.2f}%"))
+
+    # 2. 이미 퍼센트포인트(예: 90.5)로 저장된 컬럼 -> 소수점 2자리 % 표시
+    if "BB %B(%)" in out.columns:
+        out["BB %B(%)"] = out["BB %B(%)"].apply(lambda x: _fmt_num(x, lambda v: f"{v:.2f}%"))
+
+    # 3. 일반 숫자 컬럼 포맷 (정수 천단위 콤마 / 소수점 고정)
+    for col in ("시가총액", "현재가(원)", "거래량(주)", "변동성돌파목표가", "5일이평", "20일이평"):
+        if col in out.columns:
+            out[col] = out[col].apply(lambda x: _fmt_num(x, lambda v: f"{int(round(v)):,}"))
+    if "거래대금(억원)" in out.columns:
+        out["거래대금(억원)"] = out["거래대금(억원)"].apply(lambda x: _fmt_num(x, lambda v: f"{v:,.1f}"))
+    for col in ("RSI(14)", "모멘텀점수"):
+        if col in out.columns:
+            out[col] = out[col].apply(lambda x: _fmt_num(x, lambda v: f"{v:.1f}"))
+    if "노이즈(20일)" in out.columns:
+        out["노이즈(20일)"] = out["노이즈(20일)"].apply(lambda x: _fmt_num(x, lambda v: f"{v:.2f}"))
+
+    return out
+
+
 def trigger_manual_batch(target_date_str: str, only_top100: bool = False) -> Tuple[bool, str]:
     """백그라운드 서브프로세스로 batch_runner.py 즉시 실행"""
     running, lock_info = is_batch_running()
@@ -524,7 +569,7 @@ else:
         )
 
     # [가이드 01 다운로드 버튼 표준: 좌측 CSV / 우측 단일 통합 엑셀 2열 배치]
-    active_df = sheets_dict.get(preview_sheet, pd.DataFrame())
+    active_df = format_preview_dataframe(sheets_dict.get(preview_sheet, pd.DataFrame()), preview_sheet)
     csv_bytes = active_df.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
     csv_filename = f"{selected_item['date']}_{preview_sheet}.csv"
 
