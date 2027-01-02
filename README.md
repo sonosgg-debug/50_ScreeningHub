@@ -22,9 +22,9 @@
 
 | 시트명 (템플릿 정확 일치) | 서버 앱 폴더 | 시장 / 범위 | 최소 시총 | 비고 |
 | :--- | :--- | :--- | :---: | :--- |
-| `CupWithHandle` | `21_CupWithHandle2` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산 (20컬럼) |
-| `MarkMinnervini` | `25_MarkMinerviniMTT2` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산, VCP 적용 (14컬럼) |
-| `JustDrawtheLine` | `22_JustDrawtheLine` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산, 추세 템플릿 적용 (12컬럼) |
+| `CupWithHandle` | `21_CupWithHandle2` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산, RS≥85, Stage 2, 컵 12~35%/핸들≤12% (21컬럼) |
+| `MarkMinnervini` | `25_MarkMinerviniMTT2` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산, RS≥85, VCP 적용 (14컬럼) |
+| `JustDrawtheLine` | `22_JustDrawtheLine` | KOSPI + KOSDAQ 각각 시총 상위 200 | 5,000억 | 두 시장 결과 합산, RS≥85, 45일 하향 추세선, 추세 템플릿 (13컬럼) |
 | `MajorsNetBuy` | `27_MajorsNetBuy` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | 외국인 · 5일 누적 · ABIM≥0.5% · Z≥1.5 (14컬럼) |
 | `PullBack` | `28_TradingStrategy` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | Type A 프리셋, 5일 거래대금 30억 이상, 관망/대기 제외 (14컬럼) |
 | `MultiIndicatorEnsemble` | `29_MultiIndicatorEnsemble` | 전체 · 코스피 200 / 코스닥 150 | 5,000억 | 종합 점수 45점(BUY) 이상 (13컬럼) |

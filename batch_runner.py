@@ -38,7 +38,7 @@ SCREENING_JOBS = [
         "server_folder": "21_CupWithHandle2",
         "local_folder": "21 CupWithHandle2",
         "label": "컵앤핸들 (21 CupWithHandle2)",
-        "guide_desc": "KOSPI/KOSDAQ 시총 상위 200 · 5,000억 이상",
+        "guide_desc": "KOSPI/KOSDAQ 시총 상위 200 · 5,000억 이상 · RS≥85 · Stage2",
         "timeout": 420,
     },
     {
@@ -46,7 +46,7 @@ SCREENING_JOBS = [
         "server_folder": "25_MarkMinerviniMTT2",
         "local_folder": "25 MarkMinerviniMTT2",
         "label": "마크 미너비니 MTT/VCP (25 MarkMinerviniMTT2)",
-        "guide_desc": "KOSPI/KOSDAQ 시총 상위 200 · 5,000억 이상",
+        "guide_desc": "KOSPI/KOSDAQ 시총 상위 200 · 5,000억 이상 · RS≥85 · VCP",
         "timeout": 420,
     },
     {
@@ -54,7 +54,7 @@ SCREENING_JOBS = [
         "server_folder": "22_JustDrawtheLine",
         "local_folder": "22 JustDrawtheLine",
         "label": "추세선 돌파 (22 JustDrawtheLine)",
-        "guide_desc": "KOSPI/KOSDAQ 시총 상위 200 · 5,000억 이상",
+        "guide_desc": "KOSPI/KOSDAQ 시총 상위 200 · 5,000억 이상 · RS≥85 · 45일 추세선",
         "timeout": 420,
     },
     {

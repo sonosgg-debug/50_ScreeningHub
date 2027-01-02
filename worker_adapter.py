@@ -49,14 +49,15 @@ def run_cup_with_handle(app_dir: Path) -> pd.DataFrame:
     params = {
         "min_cup_width": 35,
         "max_cup_width": 220,
-        "min_cup_depth": 0.10,
-        "max_cup_depth": 0.50,
+        "min_cup_depth": 0.12,
+        "max_cup_depth": 0.35,
         "min_handle_width": 5,
         "max_handle_width": 30,
-        "max_handle_depth": 0.15,
+        "max_handle_depth": 0.12,
         "breakout_vol_factor": 1.5,
-        "prior_trend_gain": 0.25,
+        "prior_trend_gain": 0.30,
         "breakout_window": 5,
+        "apply_stage2": True,
     }
 
     frames = []
@@ -64,7 +65,12 @@ def run_cup_with_handle(app_dir: Path) -> pd.DataFrame:
         tickers_df = get_krx_tickers(market, scope="top200", min_marcap_eok=5000)
         if tickers_df is None or tickers_df.empty:
             continue
-        df_screened = run_screening_task(tickers_df=tickers_df, params=params, max_workers=16)
+        df_screened = run_screening_task(
+            tickers_df=tickers_df,
+            params=params,
+            rs_rating_thresh=85,
+            max_workers=24,
+        )
         if df_screened is None or df_screened.empty:
             continue
         df_final = df_screened.copy()
@@ -81,7 +87,7 @@ def run_cup_with_handle(app_dir: Path) -> pd.DataFrame:
         frames.append(df_final)
 
     excel_cols = [
-        "코드/티커", "종목명", "시장", "시가총액(억)", "현재가",
+        "코드/티커", "종목명", "시장", "시가총액(억)", "RS Rating", "현재가",
         "돌파 감지일", "돌파 가격", "컵 깊이(%)", "핸들 깊이(%)",
         "컵 기간(일)", "핸들 기간(일)", "거래량 비율",
         "Peak A 날짜", "Peak A 가격", "Valley B 날짜", "Valley B 가격",
@@ -96,6 +102,7 @@ def run_cup_with_handle(app_dir: Path) -> pd.DataFrame:
         "name": "종목명",
         "market": "시장",
         "marcap": "시가총액(억)",
+        "rs_rating": "RS Rating",
         "price": "현재가",
         "breakout_date": "돌파 감지일",
         "breakout_price": "돌파 가격",
@@ -119,7 +126,7 @@ def run_cup_with_handle(app_dir: Path) -> pd.DataFrame:
     df_excel = df_excel[excel_cols].copy()
 
     int_cols = [
-        "시가총액(억)", "현재가", "돌파 가격", "컵 기간(일)", "핸들 기간(일)",
+        "시가총액(억)", "RS Rating", "현재가", "돌파 가격", "컵 기간(일)", "핸들 기간(일)",
         "Peak A 가격", "Valley B 가격", "Peak C 가격", "Valley D 가격",
     ]
     for col in int_cols:
@@ -142,11 +149,11 @@ def run_mark_minervini(app_dir: Path) -> pd.DataFrame:
         screened_res, _rs_ratings = run_screening_task_2pass(
             stock_list_df=stock_df,
             apply_vcp=True,
-            rs_rating_thresh=70,
+            rs_rating_thresh=85,
             vcp_amp_limit=0.10,
             vol_dryup_ratio=0.80,
             breakout_pct=0.95,
-            max_workers=16,
+            max_workers=24,
         )
         if screened_res is None or screened_res.empty:
             continue
@@ -213,11 +220,12 @@ def run_just_draw_the_line(app_dir: Path) -> pd.DataFrame:
             continue
         df_screened = run_screening_task(
             tickers_df=tickers_df,
-            lookback_period=40,
+            lookback_period=45,
             vol_ratio_thresh=1.5,
             apply_trend_template=True,
             breakout_window=3,
-            max_workers=16,
+            rs_rating_thresh=85,
+            max_workers=24,
         )
         if df_screened is None or df_screened.empty:
             continue
@@ -234,7 +242,7 @@ def run_just_draw_the_line(app_dir: Path) -> pd.DataFrame:
 
     excel_cols = [
         "코드/티커", "종목명", "시장", "시가총액(억)",
-        "현재가", "50일 MA", "150일 MA", "200일 MA",
+        "RS Rating", "현재가", "50일 MA", "150일 MA", "200일 MA",
         "52주 최고가", "52주 최저가", "거래량 비율", "돌파 감지일",
     ]
     if not frames:
@@ -246,6 +254,7 @@ def run_just_draw_the_line(app_dir: Path) -> pd.DataFrame:
         "name": "종목명",
         "market": "시장",
         "marcap": "시가총액(억)",
+        "rs_rating": "RS Rating",
         "price": "현재가",
         "ma50": "50일 MA",
         "ma150": "150일 MA",
@@ -260,7 +269,7 @@ def run_just_draw_the_line(app_dir: Path) -> pd.DataFrame:
             df_excel[c] = None
     df_excel = df_excel[excel_cols].copy()
 
-    int_cols = ["시가총액(억)", "현재가", "50일 MA", "150일 MA", "200일 MA", "52주 최고가", "52주 최저가"]
+    int_cols = ["시가총액(억)", "RS Rating", "현재가", "50일 MA", "150일 MA", "200일 MA", "52주 최고가", "52주 최저가"]
     for col in int_cols:
         df_excel[col] = pd.to_numeric(df_excel[col], errors="coerce").round().astype("Int64")
     df_excel["거래량 비율"] = pd.to_numeric(df_excel["거래량 비율"], errors="coerce").round(2)
